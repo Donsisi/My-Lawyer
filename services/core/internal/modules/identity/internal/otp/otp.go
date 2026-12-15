@@ -43,20 +43,26 @@ type Options struct {
 }
 
 type challenge struct {
-	hash        []byte
-	expiresAt   time.Time
-	lastSentAt  time.Time
+	hash      []byte
+	expiresAt time.Time
+	attempts  int
+}
+
+// requestLimit is independent from challenge lifecycle.
+// Removing or consuming a challenge must never reset request limits.
+type requestLimit struct {
 	windowStart time.Time
+	lastSentAt  time.Time
 	requests    int
-	attempts    int
 }
 
 type OTPService struct {
-	mu         sync.Mutex
-	secret     []byte
-	sender     CodeSender
-	options    Options
-	challenges map[string]challenge
+	mu            sync.Mutex
+	secret        []byte
+	sender        CodeSender
+	options       Options
+	challenges    map[string]challenge
+	requestLimits map[string]requestLimit
 }
 
 func NewOTPService(secret []byte, sender CodeSender, options Options) (*OTPService, error) {
@@ -95,10 +101,11 @@ func NewOTPService(secret []byte, sender CodeSender, options Options) (*OTPServi
 	}
 
 	return &OTPService{
-		secret:     append([]byte(nil), secret...),
-		sender:     sender,
-		options:    options,
-		challenges: make(map[string]challenge),
+		secret:        append([]byte(nil), secret...),
+		sender:        sender,
+		options:       options,
+		challenges:    make(map[string]challenge),
+		requestLimits: make(map[string]requestLimit),
 	}, nil
 }
 
@@ -114,21 +121,18 @@ func (s *OTPService) RequestCode(ctx context.Context, mobile string) error {
 	defer s.mu.Unlock()
 
 	now := s.options.Now()
-	current, exists := s.challenges[normalized]
+	limit, exists := s.requestLimits[normalized]
 
-	windowStart := now
-	requests := 0
-
-	if exists && now.Sub(current.windowStart) < s.options.RateWindow {
-		windowStart = current.windowStart
-		requests = current.requests
-
-		if now.Before(current.lastSentAt.Add(s.options.ResendCooldown)) {
-			return ErrResendCooldown
-		}
+	if !exists || !now.Before(limit.windowStart.Add(s.options.RateWindow)) {
+		limit = requestLimit{windowStart: now}
 	}
 
-	if requests >= s.options.MaxRequests {
+	if limit.requests > 0 &&
+		now.Before(limit.lastSentAt.Add(s.options.ResendCooldown)) {
+		return ErrResendCooldown
+	}
+
+	if limit.requests >= s.options.MaxRequests {
 		return ErrRateLimited
 	}
 
@@ -149,13 +153,14 @@ func (s *OTPService) RequestCode(ctx context.Context, mobile string) error {
 		return ErrDeliveryUnavailable
 	}
 
+	limit.requests++
+	limit.lastSentAt = now
+	s.requestLimits[normalized] = limit
+
 	s.challenges[normalized] = challenge{
-		hash:        s.codeHash(normalized, code),
-		expiresAt:   now.Add(s.options.TTL),
-		lastSentAt:  now,
-		windowStart: windowStart,
-		requests:    requests + 1,
-		attempts:    0,
+		hash:      s.codeHash(normalized, code),
+		expiresAt: now.Add(s.options.TTL),
+		attempts:  0,
 	}
 
 	return nil
