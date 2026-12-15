@@ -16,6 +16,7 @@ This folder records significant architecture decisions for My Lawyer, with the c
 | [0001](./0001-modular-monolith-first.md) | Modular monolith first, extraction by measured criteria | Proposed |
 | [0002](./0002-keycloak-and-spicedb.md) | Keycloak for authentication, SpiceDB for authorization | Proposed |
 | [0003](./0003-envelope-encryption-key-hierarchy.md) | Envelope encryption and key hierarchy | Proposed |
+| [0009](./0009-postgresql-backed-shared-otp-rate-limiting.md) | PostgreSQL-backed shared OTP rate limiting | Accepted |
 | 0004 | E2EE protocol choice (Double Ratchet vs MLS) and phasing | Planned |
 | 0005 | LLM hosting, model selection and evaluation policy | Planned |
 | 0006 | Hosting topology and data residency | Planned |
